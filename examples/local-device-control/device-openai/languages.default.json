@@ -1,0 +1,44 @@
+{
+  "zh": {
+    "commands": {
+      "request": ["請關機", "關機", "幫我關機", "請幫我關機", "请关机", "关机", "帮我关机", "请帮我关机"],
+      "confirm": ["確認關機", "确认关机"],
+      "cancel": ["取消關機", "取消关机"]
+    },
+    "replies": {
+      "request": "真的要關機嗎？請在一分鐘內再按住按鈕，說{confirm}。",
+      "expired": "目前沒有等待確認的關機指令。請先說{request}。",
+      "confirm": "已確認，十二秒後關機。再見！",
+      "cancel": "已取消關機。",
+      "executing": "關機已經開始。"
+    }
+  },
+  "en": {
+    "commands": {
+      "request": ["shut down", "shutdown", "power off", "please shut down", "please power off"],
+      "confirm": ["confirm shutdown", "confirm shut down"],
+      "cancel": ["cancel shutdown"]
+    },
+    "replies": {
+      "request": "Do you really want to shut down? Press and hold the button again and say {confirm} within one minute.",
+      "expired": "There is no pending shutdown request. Please say {request} first.",
+      "confirm": "Confirmed. Shutting down in twelve seconds. Goodbye!",
+      "cancel": "Shutdown cancelled.",
+      "executing": "Shutdown has already started."
+    }
+  },
+  "ja": {
+    "commands": {
+      "request": ["シャットダウンして", "シャットダウン", "シャットダウンしてください", "電源を切って", "電源を切ってください"],
+      "confirm": ["シャットダウンを確認"],
+      "cancel": ["シャットダウンをキャンセル"]
+    },
+    "replies": {
+      "request": "本当に電源を切りますか？一分以内にもう一度ボタンを押して、{confirm}、と言ってください。",
+      "expired": "確認待ちのシャットダウンはありません。先に{request}、と言ってください。",
+      "confirm": "確認しました。十二秒後に電源を切ります。さようなら。",
+      "cancel": "シャットダウンをキャンセルしました。",
+      "executing": "シャットダウンを開始しました。"
+    }
+  }
+}

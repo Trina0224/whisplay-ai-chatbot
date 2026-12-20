@@ -1,12 +1,17 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { createPowerController } = require("../device-openai/power");
+const { loadLanguages, buildCommandMap, setActiveLanguages } = require("../device-openai/language-config");
 
-function fixture() {
+function fixture(languages) {
   let time = 0;
   let calls = 0;
   let callback = null;
   const controller = createPowerController({
+    languages,
     now: () => time,
     schedule: fn => { callback = fn; return fn; },
     cancel: () => { callback = null; },
@@ -53,4 +58,70 @@ test("cancel during the countdown prevents poweroff", async () => {
   assert.match(f.controller.handle("シャットダウンをキャンセル"), /キャンセル/);
   await f.fire();
   assert.equal(f.calls(), 0);
+});
+
+const spanish = {
+  commands: { request: ["apaga el equipo", "apagar", "apágalo"], confirm: ["confirmo el apagado"], cancel: ["cancela el apagado"] },
+  replies: { request: "Para confirmar, di {confirm}.", expired: "Di {request} primero.",
+    confirm: "Apagado confirmado.", cancel: "Apagado cancelado.", executing: "Apagando." },
+};
+
+test("a new language uses its own phrases, accents, punctuation and spoken replies", async () => {
+  const f = fixture({ es: spanish });
+  assert.equal(f.controller.handle("¿Apaga el equipo?"), "Para confirmar, di confirmo el apagado.");
+  assert.equal(f.controller.handle("CONFIRMO EL APAGADO."), "Apagado confirmado.");
+  assert.equal(f.controller.handle("cancela el apagado"), "Apagado cancelado.");
+  assert.equal(f.controller.handle("APA\u0301GALO."), "Para confirmar, di confirmo el apagado.");
+  f.controller.handle("cancela el apagado");
+  await f.fire();
+  assert.equal(f.calls(), 0);
+  assert.equal(f.controller.handle("請關機"), null);
+});
+
+test("localized shutdown still requires independent confirmation and can execute once", async () => {
+  const f = fixture({ es: spanish });
+  assert.equal(f.controller.handle("confirmo el apagado"), "Di apaga el equipo primero.");
+  f.controller.handle("apagar");
+  f.controller.handle("confirmo el apagado");
+  f.controller.handle("confirmo el apagado");
+  await f.fire();
+  await f.fire();
+  assert.equal(f.calls(), 1);
+});
+
+test("local language file adds, replaces or disables defaults", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whisplay-languages-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.copyFileSync(path.join(__dirname, "../device-openai/languages.default.json"), path.join(dir, "languages.default.json"));
+  const file = path.join(dir, "languages.local.json");
+  assert.deepEqual(Object.keys(loadLanguages(dir)), ["zh", "en", "ja"]);
+  fs.writeFileSync(file, JSON.stringify({ languages: { es: spanish } }));
+  assert.deepEqual(Object.keys(loadLanguages(dir)), ["zh", "en", "ja", "es"]);
+  fs.writeFileSync(file, JSON.stringify({ languages: { en: spanish } }));
+  assert.deepEqual(loadLanguages(dir).en, spanish);
+  fs.writeFileSync(file, JSON.stringify({ includeDefaults: false, languages: { es: spanish } }));
+  assert.deepEqual(Object.keys(loadLanguages(dir)), ["es"]);
+  fs.writeFileSync(file, "not JSON");
+  assert.throws(() => loadLanguages(dir));
+});
+
+test("empty, overlapping and incomplete command sets are refused", () => {
+  assert.throws(() => buildCommandMap({}), /At least one/);
+  assert.throws(() => buildCommandMap({ es: { ...spanish, commands: { ...spanish.commands, confirm: ["APAGAR!"] } } }), /Ambiguous/);
+  assert.throws(() => buildCommandMap({ es: { ...spanish, commands: { ...spanish.commands, cancel: [] } } }), /non-empty phrases/);
+  assert.throws(() => buildCommandMap({ es: { ...spanish, replies: {} } }), /must contain text/);
+  assert.throws(() => buildCommandMap({ es: spanish, other: spanish }), /Ambiguous/);
+});
+
+test("the read-only command guide shows only the active configuration", async t => {
+  const plugin = require("../device-status");
+  const guide = plugin.activate({ env: { LLM_SERVER: "device-openai" } }).getTools()
+    .find(tool => tool.function.name === "get_shutdown_commands");
+  t.after(() => setActiveLanguages(null));
+  assert.equal((await guide.func()).startsWith("[error]"), true);
+  setActiveLanguages({ es: spanish });
+  assert.deepEqual(JSON.parse((await guide.func()).slice("[success]".length)), { es: {
+    request: "apaga el equipo", confirm: "confirmo el apagado", cancel: "cancela el apagado",
+  } });
+  assert.equal(plugin.activate({ env: { LLM_SERVER: "openai" } }).getTools().length, 2);
 });

@@ -1,0 +1,19 @@
+{
+  "includeDefaults": true,
+  "languages": {
+    "es": {
+      "commands": {
+        "request": ["apaga el equipo", "apagar el equipo"],
+        "confirm": ["confirmo el apagado"],
+        "cancel": ["cancela el apagado"]
+      },
+      "replies": {
+        "request": "¿De verdad quieres apagar el equipo? Mantén pulsado el botón y di {confirm} en el próximo minuto.",
+        "expired": "No hay ninguna solicitud pendiente. Primero di {request}.",
+        "confirm": "Confirmado. El equipo se apagará en doce segundos. ¡Hasta luego!",
+        "cancel": "Apagado cancelado.",
+        "executing": "El apagado ya ha comenzado."
+      }
+    }
+  }
+}
