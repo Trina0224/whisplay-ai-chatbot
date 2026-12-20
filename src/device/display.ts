@@ -11,6 +11,7 @@ import { webAudioBridge } from "./web-audio-bridge";
 import { detectHatPlusSensors, hasHatPlusSpeaker, HatPlusMotion, noAppHardware, playHatPlusTone } from "./hat-plus-app-hardware";
 import { wakeScreen } from "./screen-wake";
 import { detectHatModel, isHatPlusUiEnabled } from "../utils/hat-detect";
+import { getBrightnessForStatus, idleLedOff } from "./brightness-settings";
 import dotEnv from "dotenv";
 
 dotEnv.config();
@@ -64,7 +65,7 @@ export class WhisplayDisplay {
     text_input_enabled: false,
     scroll_speed: 3,
     scroll_sync: undefined,
-    brightness: 100,
+    brightness: getBrightnessForStatus("starting"),
     RGB: "#00FF30",
     battery_color: "#000000",
     battery_level: undefined,
@@ -576,7 +577,7 @@ export class WhisplayDisplay {
         return;
       }
       this.currentStatus.text = renderedText;
-      this.sendToDisplay({ text: renderedText, brightness: 100 });
+      this.sendToDisplay({ text: renderedText });
       this.webDisplay?.updateStatus(this.currentStatus);
       this.hatPlusDisplay?.updateStatus(this.currentStatus);
     }, 1000);
@@ -589,6 +590,12 @@ export class WhisplayDisplay {
       "text",
     );
     const normalizedStatus: Partial<Status> = { ...newStatus };
+    const effectiveStatus = normalizedStatus.status ?? this.currentStatus.status;
+    const cameraMode = normalizedStatus.camera_mode ?? this.currentStatus.camera_mode;
+    normalizedStatus.brightness = getBrightnessForStatus(effectiveStatus, cameraMode);
+    if (effectiveStatus === "idle" && !cameraMode && idleLedOff) {
+      normalizedStatus.RGB = "#000000";
+    }
     if (hasTextOverride) {
       const incomingText = `${newStatus.text ?? ""}`;
       if (incomingText.includes("{count}")) {
@@ -660,7 +667,9 @@ export class WhisplayDisplay {
     this.currentStatus.approval_mode = approval_mode;
     
     const changedValuesObj = Object.fromEntries(changedValues);
-    changedValuesObj.brightness = 100;
+    if (changedValues.some(([key]) => key === "brightness")) {
+      console.log(`[Display] Backlight ${brightness}% (${status})`);
+    }
     if (
       isTextChanged &&
       typeof changedValuesObj.text === "string" &&

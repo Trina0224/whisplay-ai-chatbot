@@ -125,3 +125,42 @@ test("the read-only command guide shows only the active configuration", async t 
   } });
   assert.equal(plugin.activate({ env: { LLM_SERVER: "openai" } }).getTools().length, 2);
 });
+
+test("the same local command handler is available with any selected LLM provider", t => {
+  const plugin = require("../device-status");
+  t.after(() => setActiveLanguages(null));
+  for (const llmServer of ["openai", "gemini", "anthropic", "ollama", "test", "whisplayim"]) {
+    const provider = plugin.activate({ env: { LLM_SERVER: llmServer, LOCAL_DEVICE_COMMANDS_ENABLED: "true" } });
+    assert.match(provider.matchLocalCommand("請關機").reply, /確認關機/);
+    assert.match(provider.matchLocalCommand("取消關機").reply, /已取消/);
+    assert.equal(provider.matchLocalCommand("What is the capital of Japan?"), null);
+    assert(provider.getTools().some(tool => tool.function.name === "get_shutdown_commands"));
+  }
+  const disabled = plugin.activate({ env: { LLM_SERVER: "gemini" } });
+  assert.equal(disabled.matchLocalCommand("請關機"), null);
+});
+
+test("device queries can be answered locally even without model tool calling", async () => {
+  const { createLocalQueryMatcher } = require("../device-status/local-queries");
+  const languages = loadLanguages();
+  const match = createLocalQueryMatcher(languages, {
+    readWifi: async () => ({ connected: true, ssid: "Test network", signalPercent: 77 }),
+    readDevice: async () => ({ batteryPercent: 88, cpuTemperatureC: 42, uptimeMinutes: 90 }),
+  });
+  assert.match(await match("Wi-Fi status").reply, /Test network.*77/);
+  assert.match(await match("裝置狀態").reply, /88.*42.*90/);
+  assert.equal(match("What else is on the internet?"), null);
+});
+
+test("spoken brightness percentages and relative commands set conversation brightness only", () => {
+  const { matchBrightnessCommand } = require("../device-status/brightness-commands");
+  let percent = 100;
+  const settings = { setConversationBrightness: value => { percent = value; return percent; },
+    adjustConversationBrightness: delta => { percent += delta; return percent; } };
+  assert.match(matchBrightnessCommand("螢幕亮度調到百分之八十。", settings).reply, /80/);
+  assert.match(matchBrightnessCommand("brightness 10%", settings).reply, /10/);
+  assert.match(matchBrightnessCommand("亮一點", settings).reply, /20/);
+  assert.match(matchBrightnessCommand("明るさ80%にして", settings).reply, /80/);
+  assert.equal(matchBrightnessCommand("電池剩下80%", settings), null);
+  assert.equal(matchBrightnessCommand("brightness 200%", settings), null);
+});
