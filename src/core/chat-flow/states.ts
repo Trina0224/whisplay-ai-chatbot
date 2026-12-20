@@ -178,7 +178,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     const { result, stop } = recordAudioManually(ctx.currentRecordFilePath);
     let shouldIgnoreRecordingResult = false;
     const handleRelease = () => {
-      if (Date.now() - listeningStartedAt < 500) {
+      if (Date.now() - listeningStartedAt < 700) {
         // Too short to be meaningful — stop recording and return to sleep
         console.log("[listening] Button released too quickly, returning to sleep");
         shouldIgnoreRecordingResult = true;

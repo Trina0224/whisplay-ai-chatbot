@@ -9,8 +9,8 @@ import dotEnv from "dotenv";
 
 dotEnv.config();
 
-const DOUBLE_CLICK_WINDOW_MS = 800;
-const DOUBLE_CLICK_MAX_PRESS_MS = 350;
+const DOUBLE_CLICK_WINDOW_MS = 1500;
+const DOUBLE_CLICK_MAX_PRESS_MS = 650;
 
 export interface Status {
   status: string;
@@ -163,6 +163,7 @@ export class WhisplayDisplay {
     if (doubleClickDetected) {
       this.buttonPressTimeArray = [];
       this.buttonReleaseTimeArray = [];
+      console.log("[Camera] Double click detected");
       this.buttonDoubleClickCallback();
     }
   }
