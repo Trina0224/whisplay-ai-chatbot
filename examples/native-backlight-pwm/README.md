@@ -6,7 +6,7 @@ This companion change is for the separate [PiSugar/Whisplay](https://github.com/
 
 ## Build and apply on the Pi
 
-This patch was prepared against a locally modified `runtime/whisplay.py` with blob ID `d6ab6df74a44b9073e012ffcbcc2c8df60a82739`, originally based on driver commit `736975188ebbe146d319e450aad19c218a310611`. The existing local modification was a separate button event queue fix. Review the patch before applying it to a different driver revision.
+This patch was prepared against a locally modified `runtime/whisplay.py` with blob ID `d6ab6df74a44b9073e012ffcbcc2c8df60a82739`, originally based on driver commit `736975188ebbe146d319e450aad19c218a310611`. The preceding button event dispatch adjustment is included as `whisplay-button-queue.patch`. It queues physical GPIO transitions so slow daemon callbacks cannot block polling. Review both patches before applying them to a different driver revision.
 
 ```sh
 g++ -std=c++17 -O2 -pthread -shared -fPIC native_pwm.cpp -o libwhisplay_pwm.so
@@ -14,7 +14,7 @@ g++ -std=c++17 -O2 -pthread test_native_pwm.cpp -o test_pwm
 ./test_pwm
 ```
 
-In the driver checkout, apply `whisplay-backlight.patch` to `runtime/whisplay.py` and copy `native_pwm.py` and the Pi-built `libwhisplay_pwm.so` into `runtime/`. Restart the Whisplay daemon using the normal service management procedure. Its log should contain `Native GPIO PWM enabled at 250 Hz`.
+In the matching driver checkout, apply `whisplay-button-queue.patch` first if the queue adjustment is absent, then apply `whisplay-backlight.patch` to `runtime/whisplay.py` and copy `native_pwm.py` and the Pi-built `libwhisplay_pwm.so` into `runtime/`. Restart the Whisplay daemon using the normal service management procedure. Its log should contain `Native GPIO PWM enabled at 250 Hz`.
 
 The chatbot still controls requested brightness using its usual display messages. This change only changes how the driver generates the backlight PWM.
 
