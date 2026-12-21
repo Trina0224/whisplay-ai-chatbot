@@ -51,6 +51,7 @@ export interface VisionProvider {
 export interface LLMToolsProvider {
   /** Return the tool definitions this plugin contributes */
   getTools(): LLMTool[];
+  matchLocalCommand?: (text: string) => { reply: string | Promise<string> } | null;
 }
 
 // ========== Provider Type Map ==========

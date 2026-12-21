@@ -5,12 +5,13 @@ import { Socket } from "net";
 import { getCurrentTimeTag } from "../utils";
 import { WebDisplayServer } from "./web-display";
 import { webAudioBridge } from "./web-audio-bridge";
+import { getBrightnessForStatus, idleLedOff } from "./brightness-settings";
 import dotEnv from "dotenv";
 
 dotEnv.config();
 
-const DOUBLE_CLICK_WINDOW_MS = 800;
-const DOUBLE_CLICK_MAX_PRESS_MS = 350;
+const DOUBLE_CLICK_WINDOW_MS = 1500;
+const DOUBLE_CLICK_MAX_PRESS_MS = 650;
 
 export interface Status {
   status: string;
@@ -51,7 +52,7 @@ export class WhisplayDisplay {
     text_input_enabled: false,
     scroll_speed: 3,
     scroll_sync: undefined,
-    brightness: 100,
+    brightness: getBrightnessForStatus("starting"),
     RGB: "#00FF30",
     battery_color: "#000000",
     battery_level: undefined,
@@ -72,7 +73,7 @@ export class WhisplayDisplay {
   private buttonReleasedCallback: () => void = () => {};
   private buttonDoubleClickCallback: (() => void) | null = null;
   private buttonDown = false;
-  private onCameraCaptureCallback: () => void = () => {};
+  private onCameraCaptureCallback: (success: boolean) => void = () => {};
   private textInputCallback: (text: string) => void = () => {};
   private isReady: Promise<void>;
   private pythonProcess: any; // Placeholder for Python process if needed
@@ -163,6 +164,7 @@ export class WhisplayDisplay {
     if (doubleClickDetected) {
       this.buttonPressTimeArray = [];
       this.buttonReleaseTimeArray = [];
+      console.log("[Camera] Double click detected");
       this.buttonDoubleClickCallback();
     }
   }
@@ -281,6 +283,9 @@ export class WhisplayDisplay {
             if (json.event === "camera_capture") {
               this.handleCameraCaptureEvent();
             }
+            if (json.event === "camera_capture_failed") {
+              this.handleCameraCaptureEvent(false);
+            }
             if (json.event === "exit_camera_mode") {
               this.display({ camera_mode: false });
             }
@@ -315,7 +320,7 @@ export class WhisplayDisplay {
     this.buttonDoubleClickCallback = callback || null;
   }
 
-  onCameraCapture(callback: () => void): void {
+  onCameraCapture(callback: (success: boolean) => void): void {
     this.onCameraCaptureCallback = callback;
   }
 
@@ -368,7 +373,7 @@ export class WhisplayDisplay {
         return;
       }
       this.currentStatus.text = renderedText;
-      const data = JSON.stringify({ text: renderedText, brightness: 100 });
+      const data = JSON.stringify({ text: renderedText });
       this.sendToDisplay(data);
       this.webDisplay?.updateStatus(this.currentStatus);
     }, 1000);
@@ -381,6 +386,12 @@ export class WhisplayDisplay {
       "text",
     );
     const normalizedStatus: Partial<Status> = { ...newStatus };
+    const effectiveStatus = normalizedStatus.status ?? this.currentStatus.status;
+    const cameraMode = normalizedStatus.camera_mode ?? this.currentStatus.camera_mode;
+    normalizedStatus.brightness = getBrightnessForStatus(effectiveStatus, cameraMode);
+    if (effectiveStatus === "idle" && !cameraMode && idleLedOff) {
+      normalizedStatus.RGB = "#000000";
+    }
     if (hasTextOverride) {
       const incomingText = `${newStatus.text ?? ""}`;
       if (incomingText.includes("{count}")) {
@@ -449,7 +460,9 @@ export class WhisplayDisplay {
     this.currentStatus.approval_mode = approval_mode;
     
     const changedValuesObj = Object.fromEntries(changedValues);
-    changedValuesObj.brightness = 100;
+    if (changedValues.some(([key]) => key === "brightness")) {
+      console.log(`[Display] Backlight ${brightness}% (${status})`);
+    }
     if (
       isTextChanged &&
       typeof changedValuesObj.text === "string" &&
@@ -489,6 +502,7 @@ export class WhisplayDisplay {
   }
 
   private handleButtonPressedEvent(): void {
+    if (this.buttonDown) return;
     this.buttonDown = true;
     this.buttonPressTimeArray.push(Date.now());
     console.log("emit pressed");
@@ -496,6 +510,7 @@ export class WhisplayDisplay {
   }
 
   private handleButtonReleasedEvent(): void {
+    if (!this.buttonDown) return;
     this.buttonDown = false;
     this.buttonReleaseTimeArray.push(Date.now());
     console.log("emit released");
@@ -503,12 +518,18 @@ export class WhisplayDisplay {
     this.maybeEmitDoubleClick();
   }
 
+  resetButtonState(): void {
+    this.buttonDown = false;
+    this.buttonPressTimeArray = [];
+    this.buttonReleaseTimeArray = [];
+  }
+
   isButtonDown(): boolean {
     return this.buttonDown;
   }
 
-  private handleCameraCaptureEvent(): void {
-    this.onCameraCaptureCallback();
+  private handleCameraCaptureEvent(success = true): void {
+    this.onCameraCaptureCallback(success);
   }
 
   private handleTextInputEvent(text: string): void {
@@ -575,6 +596,8 @@ export const onCameraCapture =
   displayInstance.onCameraCapture.bind(displayInstance);
 export const onTextInput =
   displayInstance.onTextInput.bind(displayInstance);
+export const resetButtonState =
+  displayInstance.resetButtonState.bind(displayInstance);
 export const isButtonDown =
   displayInstance.isButtonDown.bind(displayInstance);
 

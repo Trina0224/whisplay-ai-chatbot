@@ -31,7 +31,9 @@ import {
 import { sendWhisplayIMMessage } from "../../cloud-api/whisplay-im/whisplay-im";
 import { ChatFlowContext, FlowName, FlowStateHandler } from "./types";
 import {
+  completeCameraCapture,
   enterCameraMode,
+  failCameraCapture,
   handleCameraModePress,
   handleCameraModeRelease,
   onCameraModeExit,
@@ -40,6 +42,7 @@ import {
 import { DEFAULT_EMOJI } from "../../utils";
 import { isMusicPlaying, getCurrentTrackTitle, stopMusicPlayback, startPendingMusicPlayback, onMusicTrackChange, onMusicPlaybackEnd } from "../../device/music-player";
 import { autoSaveExchange, prepareMemoryPrompt } from "../../config/local-memory";
+import { matchLocalCommand } from "../../config/llm-tools";
 
 export const flowStates: Record<FlowName, FlowStateHandler> = {
   sleep: (ctx: ChatFlowContext) => {
@@ -94,9 +97,13 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     onButtonReleased(() => {
       handleCameraModeRelease();
     });
-    onCameraCapture(() => {
+    onCameraCapture((success) => {
+      if (!success) {
+        failCameraCapture();
+        return;
+      }
       const captureImagePath = getCurrentStatus().capture_image_path;
-      if (!captureImagePath) {
+      if (!captureImagePath || !completeCameraCapture()) {
         return;
       }
       setLatestCapturedImg(captureImagePath);
@@ -178,7 +185,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     const { result, stop } = recordAudioManually(ctx.currentRecordFilePath);
     let shouldIgnoreRecordingResult = false;
     const handleRelease = () => {
-      if (Date.now() - listeningStartedAt < 500) {
+      if (Date.now() - listeningStartedAt < 700) {
         // Too short to be meaningful — stop recording and return to sleep
         console.log("[listening] Button released too quickly, returning to sleep");
         shouldIgnoreRecordingResult = true;
@@ -294,12 +301,13 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     ctx.musicDisplayText = "";
     ctx.resetToolCallDisplay();
     ctx.answerDisplayText = "";
+    const localCommand = matchLocalCommand(ctx.asrText);
     display({
       status: "answering...",
       RGB: "#00c8a3",
     });
     const currentAnswerId = ctx.answerId;
-    if (isImMode) {
+    if (isImMode && !localCommand) {
       const prompt: {
         role: "system" | "user";
         content: string;
@@ -358,12 +366,23 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
     });
     ctx.partialThinking = "";
     ctx.thinkingSentences = [];
-    Promise.all([
+    (localCommand ? Promise.resolve(null) : Promise.all([
       [() => Promise.resolve().then(() => ""), getSystemPromptWithKnowledge]
       [enableRAG ? 1 : 0](ctx.asrText),
       Promise.resolve().then(() => prepareMemoryPrompt(ctx.asrText)),
-    ])
-      .then(([res, memoryPrompt]: [string, string]) => {
+    ]))
+      .then(async (prepared) => {
+        if (!isCurrentAnswer()) return;
+        if (localCommand) {
+          const reply = await localCommand.reply;
+          if (!isCurrentAnswer()) return;
+          trackingPartial(reply);
+          endPartial();
+          resolveLlmDone();
+          return;
+        }
+        if (!prepared) return;
+        const [res, memoryPrompt] = prepared;
         let knowledgePrompt = res;
         if (res) {
           console.log("Retrieved knowledge for RAG:\n", res);
@@ -478,7 +497,7 @@ export const flowStates: Record<FlowName, FlowStateHandler> = {
       });
     llmDonePromise.then(() => getPlayEndPromise()).then(() => {
       if (ctx.currentFlowName === "answer") {
-        autoSaveExchange(ctx.asrText, llmResponseText, summaryTextWithLLM);
+        if (!localCommand) autoSaveExchange(ctx.asrText, llmResponseText, summaryTextWithLLM);
         clearPendingCapturedImgForChat();
         display({ image_icon_visible: false });
         if (ctx.wakeSessionActive || ctx.endAfterAnswer) {

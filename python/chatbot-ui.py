@@ -953,9 +953,13 @@ def handle_client(client_socket, addr, whisplay):
                     if trigger_camera_capture:
                         print("[Camera] Capturing image by command...")
                         if camera_thread is not None:
-                            camera_thread.capture()
-                            notification = {"event": "camera_capture"}
-                            send_to_all_clients(notification)
+                            current_camera = camera_thread
+                            def capture_async(current=current_camera):
+                                success = current.capture()
+                                if camera_thread is current and camera_mode:
+                                    event = "camera_capture" if success else "camera_capture_failed"
+                                    send_to_all_clients({"event": event})
+                            threading.Thread(target=capture_async, daemon=True).start()
 
                     if (text is not None) or (text_delta is not None) or (status is not None) or (emoji is not None) or \
                        (battery_level is not None) or (battery_color is not None) or \

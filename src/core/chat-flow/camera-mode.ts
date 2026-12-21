@@ -1,9 +1,14 @@
-import { display, getCurrentStatus } from "../../device/display";
+import { display, getCurrentStatus, resetButtonState } from "../../device/display";
 
 const CAMERA_LONG_PRESS_MS = 2000;
 const CAMERA_EXIT_AFTER_CAPTURE_MS = 2000;
+const CAMERA_CAPTURE_TIMEOUT_MS = 6000;
+const CAMERA_CANCEL_CLICK_WINDOW_MS = 1200;
+const CAMERA_CANCEL_CLICK_MAX_MS = 500;
 
 let cameraModePressAt = 0;
+let lastCancelClickAt: number | null = null;
+let captureState: "ready" | "pending" | "saved" = "ready";
 let cameraModeLongPressTimer: NodeJS.Timeout | null = null;
 let cameraModeExitAfterCaptureTimer: NodeJS.Timeout | null = null;
 let onCameraModeExitCallback: () => void = () => {};
@@ -13,6 +18,7 @@ function exitCameraMode(): void {
     return;
   }
   resetCameraModeControl();
+  resetButtonState();
   display({ camera_mode: false });
   onCameraModeExitCallback();
 }
@@ -31,6 +37,8 @@ function clearCameraModeTimers(): void {
 export function resetCameraModeControl(): void {
   clearCameraModeTimers();
   cameraModePressAt = 0;
+  lastCancelClickAt = null;
+  captureState = "ready";
 }
 
 export function onCameraModeExit(callback: (() => void) | null): void {
@@ -68,16 +76,43 @@ export function handleCameraModeRelease(): void {
     cameraModeLongPressTimer = null;
   }
 
-  if (cameraModePressAt > 0 && duration <= CAMERA_LONG_PRESS_MS) {
-    display({ camera_capture: true });
-    if (cameraModeExitAfterCaptureTimer) {
-      clearTimeout(cameraModeExitAfterCaptureTimer);
-    }
-    cameraModeExitAfterCaptureTimer = setTimeout(() => {
+  if (cameraModePressAt > 0 && duration <= CAMERA_CANCEL_CLICK_MAX_MS && captureState !== "ready") {
+    const now = Date.now();
+    if (lastCancelClickAt !== null && now - lastCancelClickAt <= CAMERA_CANCEL_CLICK_WINDOW_MS) {
+      console.warn("[Camera] Repeated shutter presses, returning to idle");
       exitCameraMode();
-      cameraModeExitAfterCaptureTimer = null;
-    }, CAMERA_EXIT_AFTER_CAPTURE_MS);
+      return;
+    }
+    lastCancelClickAt = now;
+  }
+
+  if (cameraModePressAt > 0 && duration <= CAMERA_LONG_PRESS_MS && captureState === "ready") {
+    captureState = "pending";
+    cameraModeExitAfterCaptureTimer = setTimeout(() => {
+      console.warn("[Camera] Capture timed out, returning to idle");
+      exitCameraMode();
+    }, CAMERA_CAPTURE_TIMEOUT_MS);
+    display({ camera_capture: true });
   }
 
   cameraModePressAt = 0;
+}
+
+export function completeCameraCapture(): boolean {
+  if (!getCurrentStatus().camera_mode || captureState !== "pending") {
+    return false;
+  }
+  captureState = "saved";
+  if (cameraModeExitAfterCaptureTimer) {
+    clearTimeout(cameraModeExitAfterCaptureTimer);
+  }
+  cameraModeExitAfterCaptureTimer = setTimeout(exitCameraMode, CAMERA_EXIT_AFTER_CAPTURE_MS);
+  return true;
+}
+
+export function failCameraCapture(): void {
+  if (captureState === "pending") {
+    console.warn("[Camera] Capture failed, returning to idle");
+    exitCameraMode();
+  }
 }
